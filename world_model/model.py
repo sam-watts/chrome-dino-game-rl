@@ -1,3 +1,5 @@
+from matplotlib import pyplot as plt
+import numpy as np
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
@@ -22,28 +24,28 @@ class VAEEncoder(nn.Module):
             # First conv block
             nn.Conv2d(
                 input_channels, 32, kernel_size=4, stride=2, padding=1
-            ),  # 1024x512 -> 512x256
+            ),  # 512x1024 -> 256x512
             nn.ReLU(),
             # Second conv block
-            nn.Conv2d(32, 64, kernel_size=4, stride=2, padding=1),  # 512x256 -> 256x128
+            nn.Conv2d(32, 64, kernel_size=4, stride=2, padding=1),  # 256x512 -> 128x256
             nn.ReLU(),
             # Third conv block
-            nn.Conv2d(64, 128, kernel_size=4, stride=2, padding=1),  # 256x128 -> 128x64
+            nn.Conv2d(64, 128, kernel_size=4, stride=2, padding=1),  # 128x256 -> 64x128
             nn.ReLU(),
             # Fourth conv block
-            nn.Conv2d(128, 256, kernel_size=4, stride=2, padding=1),  # 128x64 -> 64x32
+            nn.Conv2d(128, 256, kernel_size=4, stride=2, padding=1),  # 64x128 -> 32x64
             nn.ReLU(),
             # Fifth conv block
-            nn.Conv2d(256, 512, kernel_size=4, stride=2, padding=1),  # 64x32 -> 32x16
+            nn.Conv2d(256, 512, kernel_size=4, stride=2, padding=1),  # 32x64 -> 16x32
             nn.ReLU(),
             # Sixth conv block
-            nn.Conv2d(512, 512, kernel_size=4, stride=2, padding=1),  # 32x16 -> 16x8
+            nn.Conv2d(512, 512, kernel_size=4, stride=2, padding=1),  # 16x32 -> 8x16
             nn.ReLU(),
         )
 
         # Calculate the flattened size after conv layers
-        # For input size (1024, 512), this should be 512 * 16 * 8 = 65536
-        self.flattened_size = 512 * 16 * 8
+        # For input size (512, 1024), this should be 512 * 8 * 16 = 65536
+        self.flattened_size = 512 * 8 * 16
 
         # Fully connected layers for latent parameters
         self.fc_mu = nn.Linear(self.flattened_size, latent_dim)
@@ -83,26 +85,26 @@ class VAEDecoder(nn.Module):
         self.latent_dim = latent_dim
 
         # Project latent to feature map
-        self.fc = nn.Linear(latent_dim, 512 * 16 * 8)
+        self.fc = nn.Linear(latent_dim, 512 * 8 * 16)
 
         # Transposed convolutional layers for upsampling
         self.deconv_layers = nn.Sequential(
-            # First deconv block: 16x8 -> 32x16
+            # First deconv block: 8x16 -> 16x32
             nn.ConvTranspose2d(512, 512, kernel_size=4, stride=2, padding=1),
             nn.ReLU(),
-            # Second deconv block: 32x16 -> 64x32
+            # Second deconv block: 16x32 -> 32x64
             nn.ConvTranspose2d(512, 256, kernel_size=4, stride=2, padding=1),
             nn.ReLU(),
-            # Third deconv block: 64x32 -> 128x64
+            # Third deconv block: 32x64 -> 64x128
             nn.ConvTranspose2d(256, 128, kernel_size=4, stride=2, padding=1),
             nn.ReLU(),
-            # Fourth deconv block: 128x64 -> 256x128
+            # Fourth deconv block: 64x128 -> 128x256
             nn.ConvTranspose2d(128, 64, kernel_size=4, stride=2, padding=1),
             nn.ReLU(),
-            # Fifth deconv block: 256x128 -> 512x256
+            # Fifth deconv block: 128x256 -> 256x512
             nn.ConvTranspose2d(64, 32, kernel_size=4, stride=2, padding=1),
             nn.ReLU(),
-            # Sixth deconv block: 512x256 -> 1024x512
+            # Sixth deconv block: 256x512 -> 512x1024
             nn.ConvTranspose2d(32, output_channels, kernel_size=4, stride=2, padding=1),
             nn.Sigmoid(),  # Output pixel values in [0, 1]
         )
@@ -119,7 +121,7 @@ class VAEDecoder(nn.Module):
         """
         # Project to feature map
         h = self.fc(z)
-        h = h.view(h.size(0), 512, 16, 8)
+        h = h.view(h.size(0), 512, 8, 16)
 
         # Apply transposed convolutions
         return self.deconv_layers(h)
@@ -225,6 +227,35 @@ class WorldModel(nn.Module):
         eps = torch.randn_like(std)
         return mu + eps * std
 
+    @torch.no_grad()
+    def decode_latent_samples(self, n_samples: int = 1) -> torch.Tensor:
+        samples = torch.randn(n_samples, self.latent_dim)
+        return self.decode(samples)
+
+    @torch.no_grad()
+    def show_latent_image_samples(self, n_samples: int = 1):
+        preds = self.decode_latent_samples(n_samples)
+        preds *= 255.0
+        preds = preds.clamp(0, 255).byte()
+
+        # Show images using matplotlib
+        if n_samples == 1:
+            print(preds.shape)
+            plt.imshow(preds[0].permute(1, 2, 0).cpu().numpy(), cmap="gray")
+            plt.axis("off")
+            plt.show()
+            return
+
+        grid_size = int(np.ceil(np.sqrt(n_samples)))
+        fig, axes = plt.subplots(grid_size, grid_size, figsize=(8, 8))
+        for i in range(grid_size * grid_size):
+            ax = axes.ravel()[i]
+            if i < n_samples:
+                ax.imshow(preds[i].permute(1, 2, 0).cpu().numpy(), cmap="gray")
+            ax.axis("off")
+
+        plt.show()
+
     def predict_next_latent(
         self,
         latent: torch.Tensor,
@@ -323,7 +354,7 @@ def vae_loss(
         kl_loss: KL divergence loss
     """
     # Reconstruction loss (binary cross entropy)
-    recon_loss = F.mse_loss(recon_x, x, reduction="sum") / x.size(0)
+    recon_loss = F.mse_loss(recon_x, x, reduction="mean")
 
     # KL divergence loss
     kl_loss = -0.5 * torch.sum(1 + logvar - mu.pow(2) - logvar.exp()) / x.size(0)
@@ -370,7 +401,7 @@ def world_model_loss(
 
 # Example usage and utility functions
 def create_world_model(
-    input_size: Tuple[int, int] = (1024, 512),
+    input_size: Tuple[int, int] = (512, 1024),
     latent_dim: int = 32,
     action_dim: int = 3,
     hidden_dim: int = 256,
@@ -379,7 +410,7 @@ def create_world_model(
     Factory function to create a world model with reasonable defaults.
 
     Args:
-        input_size: (width, height) of input frames
+        input_size: (height, width) of input frames
         latent_dim: Dimension of latent space
         action_dim: Number of possible actions
         hidden_dim: Hidden dimension of RNN
