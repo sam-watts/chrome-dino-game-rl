@@ -34,7 +34,7 @@ class DinoEpisodeDataset(Dataset):
         sequence_length: int = 8,
         frame_skip: int = 1,
         max_episodes: Optional[int] = None,
-        cache_size: int = 5,
+        cache_size: int = 10,
     ):
         """
         Initialize dataset.
@@ -243,7 +243,7 @@ def train_world_model(
     data_dir: str,
     save_dir: str = "./checkpoints",
     sequence_length: int = 8,
-    batch_size: int = 16,
+    batch_size: int = 64,
     num_epochs: int = 100,
     learning_rate: float = 1e-3,
     latent_dim: int = 32,
@@ -293,7 +293,7 @@ def train_world_model(
         dataset,
         batch_size=batch_size,
         shuffle=True,
-        num_workers=0,  # Set to 0 to avoid multiprocessing issues with pickle
+        num_workers=10,  # Set to 0 to avoid multiprocessing issues with pickle
     )
 
     # Create model
@@ -352,11 +352,11 @@ def train_world_model(
 
                 # Get target latents by encoding next frames
                 with torch.no_grad():
-                    target_frames_flat = target_frames.view(
+                    target_frames_flat = target_frames.reshape(
                         -1, *target_frames.shape[2:]
                     )
                     mu_target, _ = model.encode(target_frames_flat)
-                    target_latents = mu_target.view(
+                    target_latents = mu_target.reshape(
                         target_frames.size(0), target_frames.size(1), -1
                     )
 
@@ -412,9 +412,9 @@ def train_world_model(
             f"Pred Loss: {epoch_losses['prediction']:.4f}"
         )
 
-        # Save checkpoint every 10 epochs
-        if (epoch + 1) % 10 == 0:
-            checkpoint_path = os.path.join(save_dir, f"world_model_epoch_{epoch+1}.pth")
+        # Save checkpoint every 5 epochs
+        if (epoch + 1) % 5 == 0:
+            checkpoint_path = os.path.join(save_dir, f"world_model_v2_epoch_{epoch+1}.pth")
             torch.save(
                 {
                     "epoch": epoch + 1,
@@ -515,7 +515,10 @@ if __name__ == "__main__":
         description="Train World Model for Chrome Dino Game"
     )
     parser.add_argument(
-        "--data_dir", type=str, default="../data", help="Directory containing episode data"
+        "--data_dir",
+        type=str,
+        default="../data",
+        help="Directory containing episode data",
     )
     parser.add_argument(
         "--save_dir",
